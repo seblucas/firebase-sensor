@@ -1,0 +1,53 @@
+name: Create release
+'on':
+  push:
+    tags:
+      - '**'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check tag is on master
+        id: master-check
+        run: |
+          git fetch origin master --no-tags
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "is_on_master=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_on_master=false" >> "$GITHUB_OUTPUT"
+            echo "Tag does not point to a commit on master; skipping release."
+          fi
+      - name: Use Node.js 26
+        if: steps.master-check.outputs.is_on_master == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Install dependencies
+        if: steps.master-check.outputs.is_on_master == 'true'
+        run: yarn install --frozen-lockfile
+      - name: Lint
+        if: steps.master-check.outputs.is_on_master == 'true'
+        run: yarn lint
+      - name: Run unit tests
+        if: steps.master-check.outputs.is_on_master == 'true'
+        run: yarn test:unit
+      - name: Build
+        if: steps.master-check.outputs.is_on_master == 'true'
+        run: yarn build
+      - name: Package build
+        if: steps.master-check.outputs.is_on_master == 'true'
+        run: |
+          cd dist
+          zip -r ../firebase-sensor.zip .
+      - name: Publish GitHub release
+        if: steps.master-check.outputs.is_on_master == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" firebase-sensor.zip --title "$GITHUB_REF_NAME" --generate-notes
